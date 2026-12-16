@@ -366,6 +366,8 @@ module.exports = class PeerDiscovery {
 
       if (this._needsUnannounce) {
         log('Unannouncing discovery', id)
+        this._needsUnannounce = false
+
         if (nodes && nodes.length) {
           this._updateStats('unannounce')
 
@@ -375,7 +377,6 @@ module.exports = class PeerDiscovery {
             force: true
           })
         }
-        this._needsUnannounce = false
         log('Unannouncing discovery (done)', id)
       }
     } finally {

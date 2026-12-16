@@ -535,6 +535,66 @@ test('one remote peer observed by two announcing peers on same tick', async (t) 
   await testnet.destroy()
 })
 
+test('suspend() aborts a retrying unannounce on a dead network', async (t) => {
+  const testnet = await createTestnet()
+  const { bootstrap } = testnet
+  const topic = b4a.alloc(32, 9)
+  const peer = await spawnPeer(bootstrap, topic, { announce: true, seed: seed(9) })
+
+  peer.discovery.refresh()
+  await peer.discovery.flush()
+  t.is(peer.discovery._needsUnannounce, true, 'announced')
+
+  // begin the unannounce through the ordinary cycle, as presuspend does
+  peer.discovery.setAnnounce(false)
+  peer.discovery.refresh()
+
+  await testnet.destroy() // network gone mid-cycle
+
+  const start = Date.now()
+  const result = await Promise.race([
+    peer.discovery.suspend().then(() => 'suspended'),
+    new Promise((resolve) => setTimeout(() => resolve('HANGS'), 5000))
+  ])
+
+  t.is(result, 'suspended', 'suspend aborts the retrying cycle')
+  t.comment(`suspend took ${Date.now() - start}ms`)
+
+  let at = Date.now()
+  await peer.discovery.destroy()
+  t.comment(`discovery.destroy ${Date.now() - at}ms`)
+  at = Date.now()
+  await peer.server.close()
+  t.comment(`server.close ${Date.now() - at}ms`)
+  at = Date.now()
+  await peer.dht.destroy()
+  t.comment(`dht.destroy ${Date.now() - at}ms`)
+})
+
+
+test('suspend unannounce is attempted only once', async (t) => {
+  const testnet = await createTestnet()
+  const { bootstrap } = testnet
+  const topic = b4a.alloc(32, 10)
+  const peer = await spawnPeer(bootstrap, topic, { announce: true, seed: seed(10) })
+
+  peer.discovery.refresh()
+  await peer.discovery.flush()
+  t.is(peer.discovery._needsUnannounce, true, 'announced')
+
+  await testnet.destroy()
+
+  await peer.discovery.suspend()
+  t.is(peer.discovery.stats.unannounce, 1, 'suspend attempted the unannounce')
+  t.is(peer.discovery._needsUnannounce, false, 'the attempt discharges the debt')
+
+  await peer.discovery.destroy()
+  t.is(peer.discovery.stats.unannounce, 1, 'destroy does not re-pay a failed unannounce')
+
+  await peer.server.close()
+  await peer.dht.destroy()
+})
+
 async function spawnPeer(bootstrap, topic, opts = {}) {
   const dht = new DHT({ bootstrap })
   await dht.ready()
