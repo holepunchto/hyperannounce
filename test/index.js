@@ -571,7 +571,6 @@ test('suspend() aborts a retrying unannounce on a dead network', async (t) => {
   t.comment(`dht.destroy ${Date.now() - at}ms`)
 })
 
-
 test('suspend unannounce is attempted only once', async (t) => {
   const testnet = await createTestnet()
   const { bootstrap } = testnet
