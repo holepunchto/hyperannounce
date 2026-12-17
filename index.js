@@ -64,6 +64,7 @@ module.exports = class PeerDiscovery {
     this._closestNodes = null
     this._firstAnnounce = true
     this._needsUnannounce = false
+    this._unannounceAttempted = false
     this._wait = wait // legacy
 
     this._queued = 0
@@ -189,7 +190,10 @@ module.exports = class PeerDiscovery {
     const bump = this.bump.local
     if (bump >= 0) opts.bump = bump
 
-    if (this.announce) this._needsUnannounce = true
+    if (this.announce) {
+      this._needsUnannounce = true
+      this._unannounceAttempted = false
+    }
 
     let nDiscovered = 0
     const discovered = new Set()
@@ -364,9 +368,9 @@ module.exports = class PeerDiscovery {
         }
       }
 
-      if (this._needsUnannounce) {
+      if (this._needsUnannounce && !this._unannounceAttempted) {
         log('Unannouncing discovery', id)
-        this._needsUnannounce = false
+        this._unannounceAttempted = true
 
         if (nodes && nodes.length) {
           this._updateStats('unannounce')
@@ -377,6 +381,8 @@ module.exports = class PeerDiscovery {
             force: true
           })
         }
+
+        this._needsUnannounce = false
         log('Unannouncing discovery (done)', id)
       }
     } finally {
