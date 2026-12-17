@@ -535,6 +535,74 @@ test('one remote peer observed by two announcing peers on same tick', async (t) 
   await testnet.destroy()
 })
 
+test('suspend unannounce is attempted only once', async (t) => {
+  const testnet = await createTestnet()
+  const { bootstrap } = testnet
+  const topic = b4a.alloc(32, 10)
+  const peer = await spawnPeer(bootstrap, topic, { announce: true, seed: seed(10) })
+
+  peer.discovery.refresh()
+  await peer.discovery.flush()
+  t.is(peer.discovery._needsUnannounce, true, 'announced')
+
+  await testnet.destroy()
+
+  await peer.discovery.suspend()
+  t.is(peer.discovery.stats.unannounce, 1, 'suspend attempted the unannounce')
+  t.is(peer.discovery._unannounceAttempted, true, 'attempt flag set')
+  t.is(peer.discovery._needsUnannounce, true, 'the attempt discharges the debt')
+
+  await peer.discovery.destroy()
+  t.is(peer.discovery.stats.unannounce, 1, 'destroy does not re-pay a failed unannounce')
+
+  await peer.server.close()
+  await peer.dht.destroy()
+})
+
+test('a blip during suspend is healed by resume()', async (t) => {
+  const testnet = await createTestnet()
+  const { bootstrap } = testnet
+
+  const topic = b4a.alloc(32, 11)
+  const server = await spawnPeer(bootstrap, topic, { announce: true, seed: seed(11) })
+  const client = await spawnPeer(bootstrap, topic)
+
+  server.discovery.refresh()
+  await server.discovery.flush()
+
+  client.discovery.refresh()
+  await client.discovery.flush()
+  t.is(hasPeer(client.seen, server.discovery.keyPair.publicKey), true, 'announced')
+
+  // a transient blip: the unannounce suspend() attempts fails, the network recovers
+  const unannounce = server.dht.unannounce.bind(server.dht)
+  let attempted = false
+
+  server.dht.unannounce = async () => {
+    attempted = true
+    throw new Error('transient network blip')
+  }
+
+  // stop announcing and suspend, like a caller's presuspend does
+  server.discovery.setAnnounce(false)
+  await server.discovery.suspend()
+  t.is(attempted, true, 'suspend attempted the unannounce and it failed')
+
+  server.dht.unannounce = unannounce
+
+  server.discovery.resume()
+  await server.discovery.flush()
+
+  client.seen.length = 0
+  client.discovery.refresh()
+  await client.discovery.flush()
+  t.is(hasPeer(client.seen, server.discovery.keyPair.publicKey), false, 'unannounced by resume()')
+
+  await client.destroy()
+  await server.destroy()
+  await testnet.destroy()
+})
+
 async function spawnPeer(bootstrap, topic, opts = {}) {
   const dht = new DHT({ bootstrap })
   await dht.ready()
